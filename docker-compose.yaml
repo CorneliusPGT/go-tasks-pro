@@ -1,0 +1,56 @@
+
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: tasks-db          # удобное фиксированное имя
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: root         # можно поменять на что-то посложнее
+      POSTGRES_DB: tasks_db           # имя твоей базы
+    ports:
+      - "5432:5432"                   # чтобы можно было подключиться с хоста
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tasks_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-service:                       # твой Go-сервис
+    build:
+      context: ./db-service
+    container_name: tasks-db-service
+    restart: unless-stopped
+    ports:
+      - "8001:8001"                   # порт, на котором слушает твой сервис
+    environment:
+      DB_DSN: postgres://postgres:root@db:5432/tasks_db?sslmode=disable
+      # Здесь можно добавить другие переменные, если будут (например PORT=8000)
+    depends_on:
+      db:
+        condition: service_healthy    # подождёт, пока Postgres полностью готов
+    # Если захочешь видеть логи Go-приложения подробнее
+    # logging:
+    #   driver: "json-file"
+    #   options:
+    #     max-size: "10m"
+  api-service:
+    build:
+      context: ./api-service         # папка с api-service
+      dockerfile: Dockerfile
+    container_name: tasks-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"                   # публичный порт — сюда стучится клиент
+    environment:
+      DB_SERVICE_URL: http://db-service:8001   # URL для клиента внутри сети Docker
+      PORT: 8000
+      JWT_SECRET: supersecretkey            # добавишь позже для JWT
+    depends_on:
+      - db-service                    # api-service ждёт, пока db-service запустится
+
+volumes:
+  postgres_data:
